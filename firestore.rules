@@ -1,0 +1,485 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStringBetween(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidPhase(phase) {
+      return phase in ['reflect', 'vote', 'discuss', 'closed'];
+    }
+
+    function isValidColumn(col) {
+      return col in ['went_well', 'needs_improvement', 'action_items'];
+    }
+
+    function isValidActionStatus(status) {
+      return status in ['open', 'in_progress', 'done'];
+    }
+
+    function isBoardMember(boardId) {
+      return exists(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid));
+    }
+
+    function getBoardData(boardId) {
+      return get(/databases/$(database)/documents/boards/$(boardId)).data;
+    }
+
+    function isBoardHost(boardId) {
+      return getBoardData(boardId).hostId == request.auth.uid;
+    }
+
+    function isBoardOpen(boardId) {
+      return getBoardData(boardId).phase != 'closed';
+    }
+
+    // --- Validation Blueprints (no existing()/diff() inside helpers) ---
+    function isValidPrivateProfile(data) {
+      return (
+        data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isStringBetween(data.email, 3, 254) &&
+        isStringBetween(data.displayName, 1, 80) &&
+        isStringBetween(data.photoURL, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    function isValidBoardRef(data) {
+      return (
+        data.keys().hasAll(['boardId', 'title', 'sprint', 'role', 'phase', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['boardId', 'title', 'sprint', 'role', 'phase', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.boardId) &&
+        isStringBetween(data.title, 1, 100) &&
+        isStringBetween(data.sprint, 0, 40) &&
+        data.role in ['host', 'member'] &&
+        isValidPhase(data.phase) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    function isValidBoard(data) {
+      return (
+        data.keys().hasAll([
+          'title',
+          'sprint',
+          'hostId',
+          'hostName',
+          'phase',
+          'maxVotesPerUser',
+          'allowAnonymous',
+          'isOpenForJoin',
+          'inviteCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title',
+          'sprint',
+          'hostId',
+          'hostName',
+          'phase',
+          'maxVotesPerUser',
+          'allowAnonymous',
+          'isOpenForJoin',
+          'inviteCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isStringBetween(data.title, 1, 100) &&
+        isStringBetween(data.sprint, 0, 40) &&
+        isValidId(data.hostId) &&
+        isStringBetween(data.hostName, 1, 80) &&
+        isValidPhase(data.phase) &&
+        data.maxVotesPerUser is int &&
+        data.maxVotesPerUser >= 1 &&
+        data.maxVotesPerUser <= 20 &&
+        data.allowAnonymous is bool &&
+        data.isOpenForJoin is bool &&
+        isStringBetween(data.inviteCode, 6, 12) &&
+        data.inviteCode.matches('^[A-Z0-9]{6,12}$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    function isValidBoardMember(data) {
+      return (
+        data.keys().hasAll(['uid', 'displayName', 'initials', 'role', 'votesUsed', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'initials', 'role', 'votesUsed', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isStringBetween(data.displayName, 1, 80) &&
+        isStringBetween(data.initials, 1, 4) &&
+        data.role in ['host', 'member'] &&
+        data.votesUsed is int &&
+        data.votesUsed >= 0 &&
+        data.votesUsed <= 20 &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    function isValidRetroCard(data) {
+      return (
+        data.keys().hasAll([
+          'boardId',
+          'column',
+          'text',
+          'isAnonymous',
+          'authorId',
+          'authorLabel',
+          'voteCount',
+          'ownerId',
+          'ownerName',
+          'dueDate',
+          'actionStatus',
+          'sourceCardId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'boardId',
+          'column',
+          'text',
+          'isAnonymous',
+          'authorId',
+          'authorLabel',
+          'voteCount',
+          'ownerId',
+          'ownerName',
+          'dueDate',
+          'actionStatus',
+          'sourceCardId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.boardId) &&
+        isValidColumn(data.column) &&
+        isStringBetween(data.text, 1, 600) &&
+        data.isAnonymous is bool &&
+        isValidId(data.authorId) &&
+        isStringBetween(data.authorLabel, 1, 80) &&
+        (!data.isAnonymous || data.authorLabel == 'Anonymous') &&
+        data.voteCount is int &&
+        data.voteCount >= 0 &&
+        data.voteCount <= 1000 &&
+        isStringBetween(data.ownerId, 0, 128) &&
+        (data.ownerId == '' || isValidId(data.ownerId)) &&
+        isStringBetween(data.ownerName, 0, 80) &&
+        isStringBetween(data.dueDate, 0, 10) &&
+        data.dueDate.matches('^$|^\\d{4}-\\d{2}-\\d{2}$') &&
+        isValidActionStatus(data.actionStatus) &&
+        isStringBetween(data.sourceCardId, 0, 128) &&
+        (data.sourceCardId == '' || isValidId(data.sourceCardId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp
+      );
+    }
+
+    function isValidVote(data) {
+      return (
+        data.keys().hasAll(['boardId', 'cardId', 'voterId', 'dotIndex', 'createdAt']) &&
+        data.keys().hasOnly(['boardId', 'cardId', 'voterId', 'dotIndex', 'createdAt']) &&
+        isValidId(data.boardId) &&
+        isValidId(data.cardId) &&
+        isValidId(data.voterId) &&
+        data.dotIndex is int &&
+        data.dotIndex >= 1 &&
+        data.dotIndex <= 20 &&
+        data.createdAt is timestamp
+      );
+    }
+
+    // --- /users/{userId}/private/profile (PII strictly owner-only) ---
+    match /users/{userId}/private/profile {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if (
+        isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidPrivateProfile(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time
+      );
+      allow update: if (
+        isVerifiedUser() &&
+        isValidPrivateProfile(incoming()) &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt'])
+      );
+      allow delete: if false;
+    }
+
+    // --- /users/{userId}/boardRefs/{boardId} ---
+    match /users/{userId}/boardRefs/{boardId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(boardId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow create: if (
+        isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(boardId) &&
+        isValidBoardRef(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().boardId == boardId &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/boards/$(boardId))
+      );
+      allow update: if (
+        isVerifiedUser() &&
+        isValidBoardRef(incoming()) &&
+        isValidId(userId) &&
+        isValidId(boardId) &&
+        request.auth.uid == userId &&
+        incoming().boardId == existing().boardId &&
+        incoming().role == existing().role &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'sprint', 'phase', 'updatedAt'])
+      );
+      allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(boardId) && request.auth.uid == userId;
+    }
+
+    // --- /boards/{boardId} ---
+    match /boards/{boardId} {
+      allow get: if (
+        isSignedIn() &&
+        isValidId(boardId) &&
+        (
+          existing().hostId == request.auth.uid ||
+          existing().isOpenForJoin == true ||
+          isBoardMember(boardId)
+        )
+      );
+      allow list: if isSignedIn() && existing().hostId == request.auth.uid;
+      allow create: if (
+        isVerifiedUser() &&
+        isValidId(boardId) &&
+        isValidBoard(incoming()) &&
+        incoming().hostId == request.auth.uid &&
+        incoming().phase == 'reflect' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time
+      );
+      allow update: if (
+        isVerifiedUser() &&
+        isValidBoard(incoming()) &&
+        isValidId(boardId) &&
+        existing().phase != 'closed' &&
+        existing().hostId == request.auth.uid &&
+        incoming().hostId == existing().hostId &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update board details and settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'sprint',
+            'maxVotesPerUser',
+            'allowAnonymous',
+            'isOpenForJoin',
+            'updatedAt'
+          ]) ||
+          // Action: Transition board phase
+          incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'updatedAt'])
+        )
+      );
+      allow delete: if (
+        isVerifiedUser() &&
+        isValidId(boardId) &&
+        existing().hostId == request.auth.uid
+      );
+
+      // --- /boards/{boardId}/members/{memberId} ---
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(boardId) && isValidId(memberId) && isBoardMember(boardId);
+        allow list: if isSignedIn() && isBoardMember(boardId);
+        allow create: if (
+          isVerifiedUser() &&
+          isValidId(boardId) &&
+          isValidId(memberId) &&
+          isValidBoardMember(incoming()) &&
+          memberId == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          incoming().votesUsed == 0 &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              incoming().role == 'host' &&
+              getAfter(/databases/$(database)/documents/boards/$(boardId)).data.hostId == request.auth.uid
+            ) ||
+            (
+              incoming().role == 'member' &&
+              get(/databases/$(database)/documents/boards/$(boardId)).data.isOpenForJoin == true &&
+              get(/databases/$(database)/documents/boards/$(boardId)).data.phase != 'closed'
+            )
+          )
+        );
+        allow update: if (
+          isVerifiedUser() &&
+          isValidBoardMember(incoming()) &&
+          isValidId(boardId) &&
+          isValidId(memberId) &&
+          memberId == request.auth.uid &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action: Update display profile on board
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'initials', 'updatedAt']) ||
+            // Action: Adjust dot-votes spent within board limit
+            (
+              isBoardOpen(boardId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['votesUsed', 'updatedAt']) &&
+              (incoming().votesUsed == existing().votesUsed + 1 || incoming().votesUsed == existing().votesUsed - 1) &&
+              incoming().votesUsed <= getBoardData(boardId).maxVotesPerUser
+            )
+          )
+        );
+        allow delete: if (
+          isVerifiedUser() &&
+          isValidId(boardId) &&
+          isValidId(memberId) &&
+          (memberId == request.auth.uid || isBoardHost(boardId)) &&
+          existing().role != 'host'
+        );
+      }
+
+      // --- /boards/{boardId}/cards/{cardId} ---
+      match /cards/{cardId} {
+        allow get: if isSignedIn() && isValidId(boardId) && isValidId(cardId) && isBoardMember(boardId);
+        allow list: if isSignedIn() && isBoardMember(boardId);
+        allow create: if (
+          isVerifiedUser() &&
+          isValidId(boardId) &&
+          isValidId(cardId) &&
+          isValidRetroCard(incoming()) &&
+          incoming().boardId == boardId &&
+          incoming().authorId == request.auth.uid &&
+          incoming().voteCount == 0 &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isBoardMember(boardId) &&
+          isBoardOpen(boardId) &&
+          (!incoming().isAnonymous || getBoardData(boardId).allowAnonymous == true)
+        );
+        allow update: if (
+          isVerifiedUser() &&
+          isValidRetroCard(incoming()) &&
+          isValidId(boardId) &&
+          isValidId(cardId) &&
+          incoming().boardId == existing().boardId &&
+          incoming().authorId == existing().authorId &&
+          incoming().sourceCardId == existing().sourceCardId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isBoardMember(boardId) &&
+          isBoardOpen(boardId) &&
+          (
+            // Action: Author or host edits card content / column / anonymity
+            (
+              (existing().authorId == request.auth.uid || isBoardHost(boardId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['text', 'column', 'isAnonymous', 'authorLabel', 'updatedAt']) &&
+              (!incoming().isAnonymous || getBoardData(boardId).allowAnonymous == true)
+            ) ||
+            // Action: Team assigns or updates action owner, due date, and status
+            incoming().diff(existing()).affectedKeys().hasOnly(['ownerId', 'ownerName', 'dueDate', 'actionStatus', 'updatedAt']) ||
+            // Action: Atomic dot-vote count increment or decrement
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['voteCount', 'updatedAt']) &&
+              (incoming().voteCount == existing().voteCount + 1 || incoming().voteCount == existing().voteCount - 1)
+            )
+          )
+        );
+        allow delete: if (
+          isVerifiedUser() &&
+          isValidId(boardId) &&
+          isValidId(cardId) &&
+          isBoardMember(boardId) &&
+          isBoardOpen(boardId) &&
+          (existing().authorId == request.auth.uid || isBoardHost(boardId))
+        );
+      }
+
+      // --- /boards/{boardId}/votes/{voteId} ---
+      match /votes/{voteId} {
+        allow get: if isSignedIn() && isValidId(boardId) && isValidId(voteId) && isBoardMember(boardId);
+        allow list: if isSignedIn() && isBoardMember(boardId);
+        allow create: if (
+          isVerifiedUser() &&
+          isValidId(boardId) &&
+          isValidId(voteId) &&
+          isValidVote(incoming()) &&
+          incoming().boardId == boardId &&
+          incoming().voterId == request.auth.uid &&
+          voteId == incoming().cardId + '_' + request.auth.uid + '_' + string(incoming().dotIndex) &&
+          incoming().createdAt == request.time &&
+          isBoardMember(boardId) &&
+          isBoardOpen(boardId) &&
+          getAfter(/databases/$(database)/documents/boards/$(boardId)/cards/$(incoming().cardId)).data.voteCount ==
+            get(/databases/$(database)/documents/boards/$(boardId)/cards/$(incoming().cardId)).data.voteCount + 1 &&
+          getAfter(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid)).data.votesUsed ==
+            get(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid)).data.votesUsed + 1 &&
+          getAfter(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid)).data.votesUsed <=
+            getBoardData(boardId).maxVotesPerUser
+        );
+        allow update: if false;
+        allow delete: if (
+          isVerifiedUser() &&
+          isValidId(boardId) &&
+          isValidId(voteId) &&
+          isBoardMember(boardId) &&
+          isBoardOpen(boardId) &&
+          existing().voterId == request.auth.uid &&
+          (
+            !existsAfter(/databases/$(database)/documents/boards/$(boardId)/cards/$(existing().cardId)) ||
+            getAfter(/databases/$(database)/documents/boards/$(boardId)/cards/$(existing().cardId)).data.voteCount ==
+              get(/databases/$(database)/documents/boards/$(boardId)/cards/$(existing().cardId)).data.voteCount - 1
+          ) &&
+          getAfter(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid)).data.votesUsed ==
+            get(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid)).data.votesUsed - 1
+        );
+      }
+    }
+  }
+}
