@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local exports and credential files
+firebase-applet-config.json
+*.pem
+*.p12
+*.key
+*serviceAccount*.json
+*firebase-adminsdk*.json

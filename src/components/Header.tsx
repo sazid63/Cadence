@@ -6,6 +6,7 @@ interface HeaderProps {
   mode: AppMode | null;
   userName: string | null;
   userPhotoUrl: string | null;
+  cloudEnabled: boolean;
   authBusy: boolean;
   onBrandClick: () => void;
   onOpenBoards: () => void;
@@ -19,6 +20,7 @@ export function Header({
   mode,
   userName,
   userPhotoUrl,
+  cloudEnabled,
   authBusy,
   onBrandClick,
   onOpenBoards,
@@ -110,7 +112,7 @@ export function Header({
               <button
                 type="button"
                 onClick={onSignOut}
-                disabled={authBusy}
+                disabled={!cloudEnabled || authBusy}
                 aria-label="Sign out"
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#4b5563] border border-[#e2e6ec] rounded-lg hover:bg-[#f0f2f5] hover:text-[#111827] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
               >
@@ -122,7 +124,7 @@ export function Header({
             <button
               type="button"
               onClick={onSignIn}
-              disabled={authBusy}
+              disabled={!cloudEnabled || authBusy}
               className="px-4 py-2 text-xs font-semibold text-white bg-[#1d4ed8] rounded-lg hover:bg-[#1e40af] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               {authBusy ? 'Signing in...' : isDemo ? 'Sign in to Save' : 'Sign in with Google'}

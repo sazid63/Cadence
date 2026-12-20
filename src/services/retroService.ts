@@ -39,7 +39,7 @@ import type {
   RetroColumnId,
   VoteRecord,
 } from '../domain/types';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { requireDb, handleFirestoreError, OperationType } from './firebase';
 
 function toMillis(val: unknown): number {
   if (val instanceof Timestamp) {
@@ -131,7 +131,7 @@ export function subscribeUserBoardRefs(
 ): Unsubscribe {
   const path = `users/${uid}/boardRefs`;
   const q = query(
-    collection(db, 'users', uid, 'boardRefs'),
+    collection(requireDb(), 'users', uid, 'boardRefs'),
     orderBy('updatedAt', 'desc'),
     limit(CONSTRAINTS.BOARD_QUERY_LIMIT)
   );
@@ -157,7 +157,7 @@ export function subscribeBoard(
 ): Unsubscribe {
   const path = `boards/${boardId}`;
   return onSnapshot(
-    doc(db, 'boards', boardId),
+    doc(requireDb(), 'boards', boardId),
     (snap) => {
       onData(snap.exists() ? mapBoard(snap.id, snap.data()) : null);
     },
@@ -177,7 +177,7 @@ export function subscribeBoardMembers(
   onError: (err: Error) => void
 ): Unsubscribe {
   const path = `boards/${boardId}/members`;
-  const q = query(collection(db, 'boards', boardId, 'members'), limit(CONSTRAINTS.MEMBER_QUERY_LIMIT));
+  const q = query(collection(requireDb(), 'boards', boardId, 'members'), limit(CONSTRAINTS.MEMBER_QUERY_LIMIT));
   return onSnapshot(
     q,
     (snap) => {
@@ -204,7 +204,7 @@ export function subscribeBoardCards(
 ): Unsubscribe {
   const path = `boards/${boardId}/cards`;
   const q = query(
-    collection(db, 'boards', boardId, 'cards'),
+    collection(requireDb(), 'boards', boardId, 'cards'),
     orderBy('createdAt', 'desc'),
     limit(CONSTRAINTS.CARD_QUERY_LIMIT)
   );
@@ -229,7 +229,7 @@ export function subscribeBoardVotes(
   onError: (err: Error) => void
 ): Unsubscribe {
   const path = `boards/${boardId}/votes`;
-  const q = query(collection(db, 'boards', boardId, 'votes'), limit(CONSTRAINTS.VOTE_QUERY_LIMIT));
+  const q = query(collection(requireDb(), 'boards', boardId, 'votes'), limit(CONSTRAINTS.VOTE_QUERY_LIMIT));
   return onSnapshot(
     q,
     (snap) => {
@@ -249,9 +249,9 @@ export async function createRetroBoard(user: User, input: CreateBoardInput): Pro
   const boardId = makeSafeId('board', generateEntropy());
   const displayName = sanitizeDisplayName(user.displayName, user.email?.split('@')[0] ?? 'Host');
   const inviteCode = generateInviteCode();
-  const batch = writeBatch(db);
+  const batch = writeBatch(requireDb());
 
-  batch.set(doc(db, 'boards', boardId), {
+  batch.set(doc(requireDb(), 'boards', boardId), {
     title: input.title,
     sprint: input.sprint,
     hostId: user.uid,
@@ -265,7 +265,7 @@ export async function createRetroBoard(user: User, input: CreateBoardInput): Pro
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'boards', boardId, 'members', user.uid), {
+  batch.set(doc(requireDb(), 'boards', boardId, 'members', user.uid), {
     uid: user.uid,
     displayName,
     initials: deriveInitials(displayName),
@@ -275,7 +275,7 @@ export async function createRetroBoard(user: User, input: CreateBoardInput): Pro
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'users', user.uid, 'boardRefs', boardId), {
+  batch.set(doc(requireDb(), 'users', user.uid, 'boardRefs', boardId), {
     boardId,
     title: input.title,
     sprint: input.sprint,
@@ -299,7 +299,7 @@ export async function joinRetroBoard(user: User, boardId: string): Promise<Board
 
   let boardSnap;
   try {
-    boardSnap = await getDoc(doc(db, 'boards', boardId));
+    boardSnap = await getDoc(doc(requireDb(), 'boards', boardId));
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, boardPath);
   }
@@ -309,7 +309,7 @@ export async function joinRetroBoard(user: User, boardId: string): Promise<Board
   }
 
   const board = mapBoard(boardSnap.id, boardSnap.data());
-  const memberRef = doc(db, 'boards', boardId, 'members', user.uid);
+  const memberRef = doc(requireDb(), 'boards', boardId, 'members', user.uid);
   const memberSnap = await getDoc(memberRef).catch((error) => {
     handleFirestoreError(error, OperationType.GET, `${boardPath}/members/${user.uid}`);
   });
@@ -325,7 +325,7 @@ export async function joinRetroBoard(user: User, boardId: string): Promise<Board
     throw new Error('This retrospective has already been closed.');
   }
 
-  const batch = writeBatch(db);
+  const batch = writeBatch(requireDb());
   batch.set(memberRef, {
     uid: user.uid,
     displayName,
@@ -335,7 +335,7 @@ export async function joinRetroBoard(user: User, boardId: string): Promise<Board
     joinedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  batch.set(doc(db, 'users', user.uid, 'boardRefs', boardId), {
+  batch.set(doc(requireDb(), 'users', user.uid, 'boardRefs', boardId), {
     boardId,
     title: board.title,
     sprint: board.sprint,
@@ -355,12 +355,12 @@ export async function joinRetroBoard(user: User, boardId: string): Promise<Board
 
 export async function updateBoardPhase(user: User, board: BoardRecord, nextPhase: BoardPhase): Promise<void> {
   const path = `boards/${board.id}`;
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'boards', board.id), {
+  const batch = writeBatch(requireDb());
+  batch.update(doc(requireDb(), 'boards', board.id), {
     phase: nextPhase,
     updatedAt: serverTimestamp(),
   });
-  batch.update(doc(db, 'users', user.uid, 'boardRefs', board.id), {
+  batch.update(doc(requireDb(), 'users', user.uid, 'boardRefs', board.id), {
     title: board.title,
     sprint: board.sprint,
     phase: nextPhase,
@@ -386,8 +386,8 @@ export async function updateBoardSettings(
   }
 ): Promise<void> {
   const path = `boards/${board.id}`;
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'boards', board.id), {
+  const batch = writeBatch(requireDb());
+  batch.update(doc(requireDb(), 'boards', board.id), {
     title: updates.title,
     sprint: updates.sprint,
     maxVotesPerUser: updates.maxVotesPerUser,
@@ -395,7 +395,7 @@ export async function updateBoardSettings(
     isOpenForJoin: updates.isOpenForJoin,
     updatedAt: serverTimestamp(),
   });
-  batch.update(doc(db, 'users', user.uid, 'boardRefs', board.id), {
+  batch.update(doc(requireDb(), 'users', user.uid, 'boardRefs', board.id), {
     title: updates.title,
     sprint: updates.sprint,
     phase: board.phase,
@@ -410,9 +410,9 @@ export async function updateBoardSettings(
 }
 
 export async function deleteBoard(user: User, boardId: string): Promise<void> {
-  const batch = writeBatch(db);
-  batch.delete(doc(db, 'boards', boardId));
-  batch.delete(doc(db, 'users', user.uid, 'boardRefs', boardId));
+  const batch = writeBatch(requireDb());
+  batch.delete(doc(requireDb(), 'boards', boardId));
+  batch.delete(doc(requireDb(), 'users', user.uid, 'boardRefs', boardId));
   try {
     await batch.commit();
   } catch (error) {
@@ -436,7 +436,7 @@ export async function createRetroCard(params: {
 
   const path = `boards/${board.id}/cards/${cardId}`;
   try {
-    await setDoc(doc(db, 'boards', board.id, 'cards', cardId), {
+    await setDoc(doc(requireDb(), 'boards', board.id, 'cards', cardId), {
       boardId: board.id,
       column: draft.column,
       text: draft.text.trim().slice(0, CONSTRAINTS.CARD_TEXT_MAX),
@@ -470,7 +470,7 @@ export async function updateCardContent(params: {
   const finalAnon = isAnonymous && board.allowAnonymous;
   const path = `boards/${board.id}/cards/${card.id}`;
   try {
-    await updateDoc(doc(db, 'boards', board.id, 'cards', card.id), {
+    await updateDoc(doc(requireDb(), 'boards', board.id, 'cards', card.id), {
       text: text.trim().slice(0, CONSTRAINTS.CARD_TEXT_MAX),
       column: column ?? card.column,
       isAnonymous: finalAnon,
@@ -493,7 +493,7 @@ export async function updateCardActionMeta(params: {
   const { boardId, cardId, ownerId, ownerName, dueDate, actionStatus } = params;
   const path = `boards/${boardId}/cards/${cardId}`;
   try {
-    await updateDoc(doc(db, 'boards', boardId, 'cards', cardId), {
+    await updateDoc(doc(requireDb(), 'boards', boardId, 'cards', cardId), {
       ownerId,
       ownerName,
       dueDate,
@@ -508,7 +508,7 @@ export async function updateCardActionMeta(params: {
 export async function deleteRetroCard(boardId: string, cardId: string): Promise<void> {
   const path = `boards/${boardId}/cards/${cardId}`;
   try {
-    await deleteDoc(doc(db, 'boards', boardId, 'cards', cardId));
+    await deleteDoc(doc(requireDb(), 'boards', boardId, 'cards', cardId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -522,20 +522,20 @@ export async function addDotVote(params: {
 }): Promise<void> {
   const { boardId, cardId, uid, dotIndex } = params;
   const voteId = buildVoteDocId(cardId, uid, dotIndex);
-  const batch = writeBatch(db);
+  const batch = writeBatch(requireDb());
 
-  batch.set(doc(db, 'boards', boardId, 'votes', voteId), {
+  batch.set(doc(requireDb(), 'boards', boardId, 'votes', voteId), {
     boardId,
     cardId,
     voterId: uid,
     dotIndex,
     createdAt: serverTimestamp(),
   });
-  batch.update(doc(db, 'boards', boardId, 'cards', cardId), {
+  batch.update(doc(requireDb(), 'boards', boardId, 'cards', cardId), {
     voteCount: increment(1),
     updatedAt: serverTimestamp(),
   });
-  batch.update(doc(db, 'boards', boardId, 'members', uid), {
+  batch.update(doc(requireDb(), 'boards', boardId, 'members', uid), {
     votesUsed: increment(1),
     updatedAt: serverTimestamp(),
   });
@@ -554,14 +554,14 @@ export async function removeDotVote(params: {
   voteId: string;
 }): Promise<void> {
   const { boardId, cardId, uid, voteId } = params;
-  const batch = writeBatch(db);
+  const batch = writeBatch(requireDb());
 
-  batch.delete(doc(db, 'boards', boardId, 'votes', voteId));
-  batch.update(doc(db, 'boards', boardId, 'cards', cardId), {
+  batch.delete(doc(requireDb(), 'boards', boardId, 'votes', voteId));
+  batch.update(doc(requireDb(), 'boards', boardId, 'cards', cardId), {
     voteCount: increment(-1),
     updatedAt: serverTimestamp(),
   });
-  batch.update(doc(db, 'boards', boardId, 'members', uid), {
+  batch.update(doc(requireDb(), 'boards', boardId, 'members', uid), {
     votesUsed: increment(-1),
     updatedAt: serverTimestamp(),
   });
@@ -574,13 +574,13 @@ export async function removeDotVote(params: {
 }
 
 export async function seedSampleCardsForBoard(user: User, board: BoardRecord): Promise<void> {
-  const batch = writeBatch(db);
+  const batch = writeBatch(requireDb());
   const displayName = sanitizeDisplayName(user.displayName, user.email?.split('@')[0] ?? 'Team Member');
 
   SAMPLE_SEED_TEMPLATES.forEach((tpl, idx) => {
     const cardId = makeSafeId('sample', `${Date.now().toString(36)}_${idx}`);
     const isAnon = tpl.isAnonymous && board.allowAnonymous;
-    batch.set(doc(db, 'boards', board.id, 'cards', cardId), {
+    batch.set(doc(requireDb(), 'boards', board.id, 'cards', cardId), {
       boardId: board.id,
       column: tpl.column,
       text: tpl.text,

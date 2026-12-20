@@ -81,7 +81,7 @@ function setBoardUrlParam(boardId: string | null): void {
 }
 
 export default function App() {
-  const [authReady, setAuthReady] = useState(false);
+  const [authReady, setAuthReady] = useState(!auth);
   const [user, setUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -140,6 +140,7 @@ export default function App() {
 
   // Auth listener
   useEffect(() => {
+    if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -709,6 +710,7 @@ export default function App() {
         mode={mode}
         userName={user ? currentDisplayName : null}
         userPhotoUrl={user?.photoURL ?? null}
+        cloudEnabled={Boolean(auth)}
         authBusy={authBusy}
         onBrandClick={() => {
           if (mode === 'demo' && !user) {
@@ -726,6 +728,7 @@ export default function App() {
 
       {mode === null ? (
         <LandingView
+          cloudEnabled={Boolean(auth)}
           authBusy={authBusy}
           authError={authError}
           onSignIn={() => void handleSignIn()}

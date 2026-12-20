@@ -2,21 +2,21 @@ import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { CONSTRAINTS } from '../domain/constraints';
 import { sanitizeDisplayName } from '../domain/boardLogic';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import { requireAuth, requireDb, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
 export async function signInWithGoogle(): Promise<User> {
-  const credential = await signInWithPopup(auth, googleProvider);
+  const credential = await signInWithPopup(requireAuth(), googleProvider);
   await upsertPrivateProfile(credential.user);
   return credential.user;
 }
 
 export async function signOutUser(): Promise<void> {
-  await signOut(auth);
+  await signOut(requireAuth());
 }
 
 export async function upsertPrivateProfile(user: User): Promise<void> {
   const path = `users/${user.uid}/private/profile`;
-  const ref = doc(db, 'users', user.uid, 'private', 'profile');
+  const ref = doc(requireDb(), 'users', user.uid, 'private', 'profile');
   const displayName = sanitizeDisplayName(user.displayName, user.email?.split('@')[0] ?? 'Team Member');
   const email = (user.email ?? '').slice(0, CONSTRAINTS.EMAIL_MAX);
   const photoURL = (user.photoURL ?? '').slice(0, CONSTRAINTS.PHOTO_URL_MAX);

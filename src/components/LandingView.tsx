@@ -1,13 +1,14 @@
 import { ArrowRight, Lock, UserCheck, Vote } from 'lucide-react';
 
 interface LandingViewProps {
+  cloudEnabled: boolean;
   authBusy: boolean;
   authError: string | null;
   onSignIn: () => void;
   onStartDemo: () => void;
 }
 
-export function LandingView({ authBusy, authError, onSignIn, onStartDemo }: LandingViewProps) {
+export function LandingView({ cloudEnabled, authBusy, authError, onSignIn, onStartDemo }: LandingViewProps) {
   return (
     <main className="min-h-[calc(100vh-4rem)] bg-[#f5f6f8]">
       {/* Hero section */}
@@ -25,7 +26,7 @@ export function LandingView({ authBusy, authError, onSignIn, onStartDemo }: Land
               <button
                 type="button"
                 onClick={onSignIn}
-                disabled={authBusy}
+                disabled={!cloudEnabled || authBusy}
                 className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#1d4ed8] rounded-lg hover:bg-[#1e40af] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 <span>{authBusy ? 'Connecting Google...' : 'Continue with Google'}</span>
@@ -39,6 +40,10 @@ export function LandingView({ authBusy, authError, onSignIn, onStartDemo }: Land
                 Try interactive preview
               </button>
             </div>
+
+            {!cloudEnabled && (
+              <p className="text-sm text-[#4b5563]">Cloud sign-in is not configured. You can still try the preview.</p>
+            )}
 
             {authError ? (
               <p role="alert" className="text-sm text-[#b91c1c] bg-white border border-[#fecaca] rounded-lg px-4 py-2.5">
